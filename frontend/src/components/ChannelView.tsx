@@ -1,107 +1,99 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import { useParams } from "react-router-dom"
 import { apiFetch } from "@/lib/api"
 import { IconHash, IconVolume } from "@tabler/icons-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-
-interface Channel {
-    id: number
-    category_id: number | null
-    name: string
-    type: string
-}
-
-interface Message {
-    id: number
-    channel_id: number 
-    content: string
-    created_at: string
-    sender: {
-        id: number
-        username: string
-        avatar_url: string | null
-    }
-}
+import { useWebSocket, type Channel, type Message } from "@/context/WebSocketContext"
 
 export function ChannelView() {
     const { channelId } = useParams()
+    const { subscribe } = useWebSocket()
     const [channel, setChannel] = useState<Channel | null>(null)
     const [messages, setMessages] = useState<Message[]>([])
-    const [isLoading, setIsLoading] = useState(true)
+    const [loadedChannelId, setLoadedChannelId] = useState<string | undefined>(undefined)
     const [newMessage, setNewMessage] = useState("")
     const messagesEndRef = useRef<HTMLDivElement>(null)
+    const isInitialScrollRef = useRef(true)
 
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
-    }
+    const isLoading = !channelId || loadedChannelId !== channelId
 
-    useEffect(() => {
-        scrollToBottom()
-    }, [messages])
+    useLayoutEffect(() => {
+        if (isLoading) return
+
+        if (isInitialScrollRef.current) {
+            isInitialScrollRef.current = false
+            const supportsScrollInitialTarget =
+                typeof CSS !== "undefined" && CSS.supports("scroll-initial-target", "nearest")
+            if (!supportsScrollInitialTarget) {
+                messagesEndRef.current?.scrollIntoView({ behavior: "instant", block: "end" })
+            }
+            return
+        }
+
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+    }, [messages, isLoading])
 
     useEffect(() => {
         if (!channelId) return
 
-        let ws: WebSocket
+        let cancelled = false
+        isInitialScrollRef.current = true
 
         const loadChannelData = async () => {
-            setIsLoading(true)
             try {
                 const [channelData, messagesData] = await Promise.all([
                     apiFetch(`/channels/${channelId}`),
                     apiFetch(`/channels/${channelId}/messages`)
                 ])
-                
+
+                if (cancelled) return
+
                 setChannel(channelData as Channel)
-                
+
                 const fetchedMessages = (messagesData as Message[]) || []
                 setMessages(fetchedMessages.reverse())
-
-                const token = localStorage.getItem("auth_token") 
-                const protocol = window.location.protocol === "https:" ? "wss:" : "ws:"
-                const wsUrl = `${protocol}//localhost:8080/api/ws?token=${token}`
-                
-                ws = new WebSocket(wsUrl)
-
-                ws.onmessage = (event) => {
-                    const incomingMessage: Message = JSON.parse(event.data)
-                    
-                    if (incomingMessage.channel_id.toString() === channelId) {
-                        setMessages((prev) => {
-                            if (prev.some((msg) => msg.id === incomingMessage.id)) {
-                                return prev
-                            }
-                            return [...prev, incomingMessage]
-                        })
-                    }
-                }
-
-                ws.onerror = (error) => {
-                    console.error("WebSocket error:", error)
-                }
             } catch (error) {
+                if (cancelled) return
                 console.error("Failed to load channel data", error)
+                setChannel(null)
+                setMessages([])
             } finally {
-                setIsLoading(false)
+                if (!cancelled) {
+                    setLoadedChannelId(channelId)
+                }
             }
         }
 
         loadChannelData()
 
         return () => {
-            if (ws) {
-                ws.close()
-            }
+            cancelled = true
         }
     }, [channelId])
 
+    useEffect(() => {
+        return subscribe((event) => {
+            if (event.type === "MESSAGE_CREATE") {
+                if (event.data.channel_id.toString() !== channelId) return
+
+                setMessages((prev) =>
+                    prev.some((msg) => msg.id === event.data.id) ? prev : [...prev, event.data]
+                )
+            } else if (event.type === "CHANNEL_UPDATE") {
+                if (event.data.id.toString() !== channelId) return
+
+                setChannel(event.data)
+            }
+        })
+    }, [channelId, subscribe])
+
     const handleSendMessage = async (e: React.SyntheticEvent) => {
         e.preventDefault()
-        
+
         if (!newMessage.trim()) return
 
         const contentToSubmit = newMessage
-        setNewMessage("") 
+        setNewMessage("")
 
         try {
             await apiFetch(`/channels/${channelId}/messages`, {
@@ -113,7 +105,7 @@ export function ChannelView() {
             })
         } catch (error) {
             console.error("Failed to send message", error)
-            setNewMessage(contentToSubmit) 
+            setNewMessage(contentToSubmit)
         }
     }
 
@@ -134,7 +126,7 @@ export function ChannelView() {
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+            <div key={channelId} className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
                 {messages.length === 0 ? (
                     <div className="flex flex-col justify-end h-full">
                         <div className="mb-4">
@@ -166,7 +158,7 @@ export function ChannelView() {
                         </div>
                     ))
                 )}
-                <div ref={messagesEndRef} />
+                <div ref={messagesEndRef} className="scroll-mb-4 [scroll-initial-target:nearest]" />
             </div>
 
             <form onSubmit={handleSendMessage} className="p-4 pt-0 shrink-0">

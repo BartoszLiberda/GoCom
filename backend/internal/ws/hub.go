@@ -1,6 +1,10 @@
 package ws
 
-import "github.com/gorilla/websocket"
+import (
+	"encoding/json"
+
+	"github.com/gorilla/websocket"
+)
 
 type Client struct {
 	Hub  *Hub
@@ -13,6 +17,11 @@ type Hub struct {
 	Broadcast  chan []byte
 	Register   chan *Client
 	Unregister chan *Client
+}
+
+type Event struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
 }
 
 func NewHub() *Hub {
@@ -47,4 +56,15 @@ func (h *Hub) Run() {
 			}
 		}
 	}
+}
+
+func (h *Hub) BroadcastEvent(eventType string, data any) {
+	payload, err := json.Marshal(Event{
+		Type: eventType,
+		Data: data,
+	})
+	if err != nil {
+		return
+	}
+	h.Broadcast <- payload
 }

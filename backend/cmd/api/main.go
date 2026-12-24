@@ -39,7 +39,7 @@ func main() {
 	mux.HandleFunc("POST /api/login", handlers.Login)
 	mux.Handle("/api/users/@me", middleware.AuthMiddleware(http.HandlerFunc(handlers.GerMe)))
 	mux.Handle("/api/server", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetServerSettings)))
-	mux.Handle("/api/channels", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannels)))
+	mux.Handle("GET /api/channels", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannels)))
 	mux.Handle("GET /api/channels/{channelID}/messages", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannelMessages)))
 	mux.Handle("GET /api/channels/{channelID}", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannel)))
 	mux.Handle("POST /api/invites", middleware.AuthMiddleware(http.HandlerFunc(handlers.CreateInvite)))
@@ -49,8 +49,33 @@ func main() {
 	mux.Handle("POST /api/channels/{channelID}/messages", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlers.SendMessage(w, r, hub)
 	})))
+
 	mux.Handle("GET /api/ws", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws.ServeWS(hub, w, r)
+	})))
+
+	mux.Handle("POST /api/categories", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.CreateCategory(w, r, hub)
+	})))
+
+	mux.Handle("PUT /api/categories/{categoryID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.UpdateCategory(w, r, hub)
+	})))
+
+	mux.Handle("DELETE /api/categories/{categoryID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.DeleteCategory(w, r, hub)
+	})))
+
+	mux.Handle("POST /api/channels", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.CreateChannel(w, r, hub)
+	})))
+
+	mux.Handle("PUT /api/channels/{channelID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.UpdateChannel(w, r, hub)
+	})))
+
+	mux.Handle("DELETE /api/channels/{channelID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.DeleteChannel(w, r, hub)
 	})))
 
 	port := os.Getenv("PORT")

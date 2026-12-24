@@ -36,6 +36,7 @@ func GetChannelMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// AI Generated SQL Query
 	rows, err := database.DB.Query(r.Context(), `
 		SELECT m.id, m.channel_id, m.content, m.created_at, u.id, u.username, u.avatar_url
 		FROM messages m
@@ -133,9 +134,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request, hub *ws.Hub) {
 	fullMessage.Sender.Username = username
 	fullMessage.Sender.AvatarURL = AvatarURL
 
-	if messageBytes, err := json.Marshal(fullMessage); err == nil {
-		hub.Broadcast <- messageBytes
-	}
+	hub.BroadcastEvent("MESSAGE_CREATE", fullMessage)
 
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(fullMessage)
