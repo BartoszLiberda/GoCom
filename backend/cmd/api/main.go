@@ -38,7 +38,10 @@ func main() {
 	mux.HandleFunc("POST /api/setup", handlers.PerformSetup)
 	mux.HandleFunc("POST /api/login", handlers.Login)
 	mux.Handle("/api/users/@me", middleware.AuthMiddleware(http.HandlerFunc(handlers.GerMe)))
-	mux.Handle("/api/server", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetServerSettings)))
+	mux.Handle("GET /api/server", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetServerSettings)))
+	mux.Handle("PUT /api/server", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.UpdateServerSettings(w, r, hub)
+	})))
 	mux.Handle("GET /api/channels", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannels)))
 	mux.Handle("GET /api/channels/{channelID}/messages", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannelMessages)))
 	mux.Handle("GET /api/channels/{channelID}", middleware.AuthMiddleware(http.HandlerFunc(handlers.GetChannel)))

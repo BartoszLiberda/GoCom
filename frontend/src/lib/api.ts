@@ -1,4 +1,6 @@
-const API_BASE_URL = 'http://localhost:8080/api'
+export const API_BASE_URL =
+    import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "") ||
+    (import.meta.env.DEV ? "http://localhost:8080/api" : "/api")
 
 export async function apiFetch(endpoint: string, options: RequestInit = {}) {
     const token = localStorage.getItem("auth_token")

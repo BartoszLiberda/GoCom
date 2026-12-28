@@ -38,6 +38,7 @@ import {
 
 import { CreateSidebarItemModal, type CreateMode } from "@/components/modals/create-sidebar-item-modal"
 import { EditSidebarItemModal, type EditTarget } from "@/components/modals/edit-sidebar-item-modal"
+import { ServerSettingsModal } from "@/components/modals/server-settings-modal"
 
 
 interface ServerSettings {
@@ -61,6 +62,7 @@ export function AppSidebar() {
 
     const [createMode, setCreateMode] = useState<CreateMode>(null)
     const [editTarget, setEditTarget] = useState<EditTarget>(null)
+    const [isServerSettingsOpen, setIsServerSettingsOpen] = useState(false)
 
     const [contextTarget, setContextTarget] = useState<ContextTarget>({ type: "sidebar" })
 
@@ -215,6 +217,11 @@ export function AppSidebar() {
                     fetchChannels()
                     break
                 }
+
+                case "SERVER_UPDATE": {
+                    setServerName(event.data.server_name)
+                    break
+                }
             }
         })
     }, [subscribe, channelId, navigate, fetchChannels])
@@ -230,6 +237,7 @@ export function AppSidebar() {
                             </SidebarMenuItem>
                             <div className="flex items-center justify-between">
                                 <SidebarMenuButton
+                                    onClick={() => setIsServerSettingsOpen(true)}
                                     className="flex justify-center w-8 h-8 rounded text-white"
                                     title="Server Settings"
                                 >
@@ -331,7 +339,7 @@ export function AppSidebar() {
 
                         {contextTarget.type === "category" && (
                             <>
-                                <ContextMenuItem className="gap-2">
+                                <ContextMenuItem className="gap-2" onClick={() => setCreateMode("text")}>
                                     <IconHash className="opacity-70" />
                                     New Text Channel
                                 </ContextMenuItem>
@@ -400,6 +408,11 @@ export function AppSidebar() {
                 target={editTarget}
                 categories={categories}
                 onClose={() => setEditTarget(null)}
+            />
+            <ServerSettingsModal
+                open={isServerSettingsOpen}
+                currentName={serverName}
+                onClose={() => setIsServerSettingsOpen(false)}
             />
         </div>
     )
