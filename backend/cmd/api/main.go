@@ -53,6 +53,14 @@ func main() {
 		handlers.SendMessage(w, r, hub)
 	})))
 
+	mux.Handle("PATCH /api/messages/{messageID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.UpdateMessage(w, r, hub)
+	})))
+
+	mux.Handle("DELETE /api/messages/{messageID}", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.DeleteMessage(w, r, hub)
+	})))
+
 	mux.Handle("GET /api/ws", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws.ServeWS(hub, w, r)
 	})))

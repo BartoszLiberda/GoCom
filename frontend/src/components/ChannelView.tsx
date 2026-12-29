@@ -1,27 +1,41 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import { useParams } from "react-router-dom"
 import { apiFetch } from "@/lib/api"
-import { IconHash, IconVolume } from "@tabler/icons-react"
+import { getAvatarColor } from "@/lib/avatar-color"
+import { IconHash, IconPencil, IconTrash, IconVolume } from "@tabler/icons-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { useAuth } from "@/context/AuthContext"
 import { useWebSocket, type Channel, type Message } from "@/context/WebSocketContext"
 
 export function ChannelView() {
     const { channelId } = useParams()
+    const { user } = useAuth()
     const { subscribe } = useWebSocket()
     const [channel, setChannel] = useState<Channel | null>(null)
     const [messages, setMessages] = useState<Message[]>([])
     const [loadedChannelId, setLoadedChannelId] = useState<string | undefined>(undefined)
     const [newMessage, setNewMessage] = useState("")
+    const [editingState, setEditingState] = useState<{
+        channelId: string | undefined
+        messageId: number
+    } | null>(null)
+    const [editContent, setEditContent] = useState("")
+    const [isSavingEdit, setIsSavingEdit] = useState(false)
+    const [deletingMessageId, setDeletingMessageId] = useState<number | null>(null)
     const messagesEndRef = useRef<HTMLDivElement>(null)
     const isInitialScrollRef = useRef(true)
+    const shouldScrollToBottomRef = useRef(false)
 
     const isLoading = !channelId || loadedChannelId !== channelId
+    const editingMessageId =
+        editingState && editingState.channelId === channelId ? editingState.messageId : null
 
     useLayoutEffect(() => {
         if (isLoading) return
 
         if (isInitialScrollRef.current) {
             isInitialScrollRef.current = false
+            shouldScrollToBottomRef.current = false
             const supportsScrollInitialTarget =
                 typeof CSS !== "undefined" && CSS.supports("scroll-initial-target", "nearest")
             if (!supportsScrollInitialTarget) {
@@ -30,7 +44,10 @@ export function ChannelView() {
             return
         }
 
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+        if (shouldScrollToBottomRef.current) {
+            shouldScrollToBottomRef.current = false
+            messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+        }
     }, [messages, isLoading])
 
     useEffect(() => {
@@ -38,6 +55,7 @@ export function ChannelView() {
 
         let cancelled = false
         isInitialScrollRef.current = true
+        shouldScrollToBottomRef.current = false
 
         const loadChannelData = async () => {
             try {
@@ -76,8 +94,23 @@ export function ChannelView() {
             if (event.type === "MESSAGE_CREATE") {
                 if (event.data.channel_id.toString() !== channelId) return
 
+                setMessages((prev) => {
+                    if (prev.some((msg) => msg.id === event.data.id)) return prev
+                    shouldScrollToBottomRef.current = true
+                    return [...prev, event.data]
+                })
+            } else if (event.type === "MESSAGE_UPDATE") {
+                if (event.data.channel_id.toString() !== channelId) return
+
                 setMessages((prev) =>
-                    prev.some((msg) => msg.id === event.data.id) ? prev : [...prev, event.data]
+                    prev.map((msg) => (msg.id === event.data.id ? event.data : msg))
+                )
+            } else if (event.type === "MESSAGE_DELETE") {
+                if (event.data.channel_id.toString() !== channelId) return
+
+                setMessages((prev) => prev.filter((msg) => msg.id !== event.data.id))
+                setEditingState((prev) =>
+                    prev?.messageId === event.data.id ? null : prev
                 )
             } else if (event.type === "CHANNEL_UPDATE") {
                 if (event.data.id.toString() !== channelId) return
@@ -106,6 +139,51 @@ export function ChannelView() {
         } catch (error) {
             console.error("Failed to send message", error)
             setNewMessage(contentToSubmit)
+        }
+    }
+
+    const handleStartEdit = (msg: Message) => {
+        setEditingState({ channelId, messageId: msg.id })
+        setEditContent(msg.content)
+    }
+
+    const handleCancelEdit = () => {
+        setEditingState(null)
+        setEditContent("")
+    }
+
+    const handleSaveEdit = async (e: React.FormEvent, msg: Message) => {
+        e.preventDefault()
+        const trimmed = editContent.trim()
+        if (!trimmed || trimmed === msg.content || isSavingEdit) return
+
+        setIsSavingEdit(true)
+        try {
+            await apiFetch(`/messages/${msg.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ content: trimmed }),
+            })
+            setEditingState(null)
+            setEditContent("")
+        } catch (error) {
+            console.error("Failed to update message", error)
+        } finally {
+            setIsSavingEdit(false)
+        }
+    }
+
+    const handleDeleteMessage = async (messageId: number) => {
+        if (deletingMessageId === messageId) return
+
+        setDeletingMessageId(messageId)
+        try {
+            await apiFetch(`/messages/${messageId}`, {
+                method: "DELETE",
+            })
+        } catch (error) {
+            console.error("Failed to delete message", error)
+        } finally {
+            setDeletingMessageId((prev) => (prev === messageId ? null : prev))
         }
     }
 
@@ -138,25 +216,118 @@ export function ChannelView() {
                         </div>
                     </div>
                 ) : (
-                    messages.map((msg) => (
-                        <div key={msg.id} className="flex gap-4 hover:bg-[#2E3035] p-1 -mx-1 rounded transition-colors">
-                            <Avatar className="h-10 w-10 mt-0.5">
-                                <AvatarImage src={msg.sender.avatar_url || undefined} />
-                                <AvatarFallback className="bg-indigo-500 text-white">
-                                    {msg.sender.username.slice(0, 2).toUpperCase()}
-                                </AvatarFallback>
-                            </Avatar>
-                            <div className="flex flex-col">
-                                <div className="flex items-baseline gap-2">
-                                    <span className="font-medium text-green-400">{msg.sender.username}</span>
-                                    <span className="text-xs text-gray-400">
-                                        {new Date(msg.created_at).toLocaleString()}
-                                    </span>
+                    messages.map((msg) => {
+                        const isOwner = msg.sender.id === user?.id
+                        const isEditing = editingMessageId === msg.id
+                        const trimmedEdit = editContent.trim()
+                        const canSaveEdit =
+                            trimmedEdit.length > 0 && trimmedEdit !== msg.content && !isSavingEdit
+
+                        return (
+                            <div
+                                key={msg.id}
+                                className="group relative flex gap-4 hover:bg-[#2E3035] p-1 -mx-1 rounded transition-colors"
+                            >
+                                <Avatar className="h-10 w-10 mt-0.5 shrink-0">
+                                    <AvatarImage src={msg.sender.avatar_url || undefined} />
+                                    <AvatarFallback
+                                        className="text-white font-medium"
+                                        style={{ backgroundColor: getAvatarColor(msg.sender.id) }}
+                                    >
+                                        {msg.sender.username.slice(0, 2).toUpperCase()}
+                                    </AvatarFallback>
+                                </Avatar>
+                                <div className="flex flex-col flex-1 min-w-0">
+                                    <div className="flex items-baseline gap-2">
+                                        <span className="font-medium text-green-400">{msg.sender.username}</span>
+                                        <span className="text-xs text-gray-400">
+                                            {new Date(msg.created_at).toLocaleString()}
+                                        </span>
+                                    </div>
+                                    {isEditing ? (
+                                        <form
+                                            onSubmit={(e) => handleSaveEdit(e, msg)}
+                                            className="mt-1 space-y-1.5"
+                                        >
+                                            <input
+                                                type="text"
+                                                value={editContent}
+                                                onChange={(e) => setEditContent(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Escape") {
+                                                        e.preventDefault()
+                                                        handleCancelEdit()
+                                                    }
+                                                }}
+                                                disabled={isSavingEdit}
+                                                autoFocus
+                                                className="w-full rounded-md bg-[#383A40] px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                                            />
+                                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                                                <span>
+                                                    escape to{" "}
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleCancelEdit}
+                                                        className="text-indigo-400 hover:underline cursor-pointer"
+                                                    >
+                                                        cancel
+                                                    </button>
+                                                </span>
+                                                <span>•</span>
+                                                <span>
+                                                    enter to{" "}
+                                                    <button
+                                                        type="submit"
+                                                        disabled={!canSaveEdit}
+                                                        className="text-indigo-400 hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
+                                                    >
+                                                        save
+                                                    </button>
+                                                </span>
+                                            </div>
+                                        </form>
+                                    ) : (
+                                        <span className="text-gray-200 break-words">
+                                            {msg.content}
+                                            {msg.is_edited && (
+                                                <span
+                                                    className="text-[11px] text-gray-400 ml-1"
+                                                    title={new Date(msg.updated_at).toLocaleString()}
+                                                >
+                                                    (edited)
+                                                </span>
+                                            )}
+                                        </span>
+                                    )}
                                 </div>
-                                <span className="text-gray-200">{msg.content}</span>
+
+                                {isOwner && !isEditing && (
+                                    <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-2 right-2 flex items-center bg-[#2B2D31] border border-[#1E1F22] rounded-md shadow-sm">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleStartEdit(msg)}
+                                            title="Edit message"
+                                            aria-label="Edit message"
+                                            className="p-1.5 text-gray-300 hover:text-white hover:bg-[#383A40] rounded-l-md transition-colors cursor-pointer"
+                                        >
+                                            <IconPencil className="h-4 w-4" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteMessage(msg.id)}
+                                            disabled={deletingMessageId === msg.id}
+                                            title="Delete message"
+                                            aria-label="Delete message"
+                                            className="p-1.5 text-gray-300 hover:text-red-400 hover:bg-[#383A40] rounded-r-md transition-colors disabled:opacity-50 cursor-pointer"
+                                        >
+                                            <IconTrash className="h-4 w-4" />
+                                        </button>
+                                    </div>
+                                )}
                             </div>
-                        </div>
-                    ))
+                        )
+                    })
                 )}
                 <div ref={messagesEndRef} className="scroll-mb-4 [scroll-initial-target:nearest]" />
             </div>

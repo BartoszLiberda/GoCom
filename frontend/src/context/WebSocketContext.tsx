@@ -19,7 +19,9 @@ export interface Message {
     id: number
     channel_id: number
     content: string
+    is_edited: boolean
     created_at: string
+    updated_at: string
     sender: {
         id: number
         username: string
@@ -29,6 +31,8 @@ export interface Message {
 
 export type WSEvent =
     | { type: "MESSAGE_CREATE"; data: Message }
+    | { type: "MESSAGE_UPDATE"; data: Message }
+    | { type: "MESSAGE_DELETE"; data: { id: number; channel_id: number } }
     | { type: "CHANNEL_CREATE"; data: Channel }
     | { type: "CHANNEL_UPDATE"; data: Channel }
     | { type: "CHANNEL_DELETE"; data: { id: number } }
